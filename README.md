@@ -1,6 +1,6 @@
 # Bot de atendimento para pequenos negócios (demonstração)
 
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue) [![testes](https://github.com/ARGENTUM21/bot-whatsapp-pequenos-negocios/actions/workflows/testes.yml/badge.svg)](https://github.com/ARGENTUM21/bot-whatsapp-pequenos-negocios/actions/workflows/testes.yml)
 
 Motor de atendimento em Python para um pequeno negócio fictício ("Studio
 Exemplo"): menu de opções, respostas automáticas por palavra-chave,

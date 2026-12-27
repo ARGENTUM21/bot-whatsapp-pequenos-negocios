@@ -15,4 +15,4 @@ dependencies = []
 bot-atendimento-demo = "bot:main"
 
 [tool.setuptools]
-py-modules = ["bot", "motor", "adaptador_simulado"]
+py-modules = ["bot", "motor", "adaptador_simulado", "webhook", "demo_agendamento"]

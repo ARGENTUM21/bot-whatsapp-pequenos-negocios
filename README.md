@@ -2,7 +2,7 @@
 
 ![Bot para Pequenos Negócios](docs/capa.svg)
 
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue) [![testes](https://github.com/ARGENTUM21/bot-whatsapp-pequenos-negocios/actions/workflows/testes.yml/badge.svg)](https://github.com/ARGENTUM21/bot-whatsapp-pequenos-negocios/actions/workflows/testes.yml) ![licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green) ![testes](https://img.shields.io/badge/testes-22%20testes-brightgreen)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue) [![testes](https://github.com/ARGENTUM21/bot-whatsapp-pequenos-negocios/actions/workflows/testes.yml/badge.svg)](https://github.com/ARGENTUM21/bot-whatsapp-pequenos-negocios/actions/workflows/testes.yml) ![licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green) ![testes](https://img.shields.io/badge/testes-30%20testes-brightgreen)
 
 Motor de atendimento em Python para um pequeno negócio fictício ("Studio
 Exemplo"): menu de opções, respostas automáticas por palavra-chave,
@@ -17,8 +17,9 @@ não resolve. A conversa é simulada no console.
 > provedor autorizado, com número comercial, conta verificada, regras de
 > janela de atendimento e modelos de mensagem aprovados. O que este
 > projeto mostra é a **lógica da conversa** pronta para ser ligada a essa
-> API: o adaptador simulado de console ocupa exatamente o lugar onde o
-> adaptador real (webhook + envio pela API oficial) entraria.
+> API: o adaptador de console e o webhook local estilo Cloud API ocupam
+> exatamente o lugar onde o adaptador real (webhook + envio pela API
+> oficial) entraria — falta só o envio de verdade, com credenciais reais.
 
 Sou desenvolvedor Python (ADS, Estácio), de Aracaju/SE, focado em
 automação de processos, APIs e IA aplicada. GitHub:
@@ -121,6 +122,75 @@ Cliente: Quero falar com um atendente
 Bot: Certo! Vou transferir você para um atendente humano. Aguarde um instante, por favor. (Nesta demonstração não há atendente de verdade; digite *menu* para voltar ao bot.)
 ```
 
+## Demo de agendamento via webhook (simulado)
+
+Além do console, há um webhook local (`webhook.py`, só `http.server` da
+biblioteca padrão) que recebe payloads no **formato da WhatsApp Cloud
+API** (`entry[].changes[].value.messages[]`), extrai cliente e texto,
+chama o mesmo `motor.processar(...)` e devolve as respostas no formato de
+mensagem de texto da Cloud API. O script `demo_agendamento.py` exercita o
+fluxo inteiro sem você precisar subir servidor nem montar payload na mão:
+
+```bash
+python demo_agendamento.py   # confirmação + lembrete + handoff, simulados
+python webhook.py            # webhook em http://127.0.0.1:8000/webhook
+```
+
+A demo sobe o webhook numa porta livre e envia, como payloads estilo
+Cloud API de um cliente fictício: `Oi` → `Quero agendar` → serviço → dia
+(próximo dia aberto) → `10:00` → `sim`, até a **confirmação** com código
+`AGD-XXXXXX`. Em seguida monta o **lembrete** da véspera a partir do
+agendamento salvo (`gerar_lembretes(motor)` pega por padrão os
+agendamentos de amanhã) e fecha com o **handoff humano** ("Quero falar
+com um atendente"). Trecho real da saída:
+
+```text
+Cliente: sim
+Bot: Agendamento confirmado! ✅
+• Código: AGD-0C1E2D
+• Serviço: Corte de cabelo
+• Dia: 28/12/2026 (segunda-feira) às 10:00
+...
+
+=== Lembrete (como seria enviado na véspera) ===
+Lembrete ⏰ Você tem Corte de cabelo no Studio Exemplo dia 28/12/2026
+(segunda-feira) às 10:00. Código: AGD-0C1E2D. ...
+```
+
+Com o servidor de pé, dá para testar na mão (payload resumido; o formato
+completo está em `payload_simulado()` no `webhook.py`):
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/webhook -H 'Content-Type: application/json' -d '{
+  "object": "whatsapp_business_account",
+  "entry": [{"changes": [{"field": "messages", "value": {
+    "messaging_product": "whatsapp",
+    "messages": [{"from": "5500000000000", "type": "text",
+                  "text": {"body": "quero agendar"}}]
+  }}]}]
+}'
+# -> {"respostas": [{"messaging_product": "whatsapp", "to": "5500000000000",
+#      "type": "text", "text": {"body": "Vamos agendar! ..."}}]}
+```
+
+O que continua simulado, sem maquiagem:
+
+- **Nada é enviado ao WhatsApp.** Na Cloud API de verdade, o webhook
+  responderia `200` e o envio seria um `POST` separado à Graph API com
+  token de acesso; aqui as respostas voltam no JSON da resposta HTTP para
+  a demo/testes inspecionarem. O lembrete idem: é só montado — um
+  agendador (cron) + envio pela API oficial (com modelo aprovado fora da
+  janela de 24h) seriam o passo real.
+- **Sem credenciais reais.** A verificação `GET /webhook`
+  (`hub.mode`/`hub.verify_token`/`hub.challenge`, como a Meta faz) usa
+  `WHATSAPP_VERIFY_TOKEN` ou o padrão fictício `token-demo-local`. Se
+  `WHATSAPP_APP_SECRET` estiver definido, o `POST` exige assinatura
+  `X-Hub-Signature-256` válida; sem ele, o servidor escuta só em
+  `127.0.0.1` — não exponha a porta.
+- Mensagens de status (entregue/lido) e tipos não-texto são ignorados;
+  resposta interativa (botão/lista) entra pelo título/id. JSON inválido
+  recebe `400`, corpo grande demais `413`, rota errada `404`.
+
 ## O que o motor faz
 
 - **Menu de opções** (1–5) e **respostas automáticas por
@@ -156,17 +226,17 @@ cliente ──► adaptador ──► motor.processar(cliente_id, texto) ──�
 |---|---|
 | `motor.py` | Lógica pura e testável da conversa: intenções, menu, catálogo, agendamento, fallback, estado por cliente (memória ou SQLite). Não faz rede nem imprime nada. |
 | `adaptador_simulado.py` | Adaptador de console: recebe a "mensagem", chama o motor e mostra a resposta. Tem a conversa roteirizada (`--demo`) e o modo interativo. |
+| `webhook.py` | Adaptador HTTP local estilo WhatsApp Cloud API: verificação `GET`, recepção de payloads, respostas em formato Cloud API e montagem do lembrete da véspera. Não envia nada de verdade. |
+| `demo_agendamento.py` | Demo simulada completa pelo webhook: agendamento com confirmação, lembrete e handoff humano. |
 | `bot.py` | CLI (`--demo`, `--cliente`, `--banco`). |
-| `test_bot.py` | Testes `unittest` do motor, do adaptador e da CLI. |
+| `test_bot.py` / `test_webhook.py` | Testes do motor/adaptador/CLI e do webhook/lembrete/demo. |
 
-**Onde a integração real entraria:** um adaptador de verdade substituiria
-o de console sem tocar no motor — o webhook da WhatsApp Business
-Platform (ou do provedor) chamaria `motor.processar(numero_do_cliente,
-texto_recebido)` e enviaria o retorno pela API oficial. O método
-`AdaptadorSimuladoConsole.processar_mensagem_recebida` marca esse ponto
-de ligação. Tokens, verificação de webhook, janela de 24h e modelos de
-mensagem seriam responsabilidade desse adaptador real, que não faz parte
-desta demonstração.
+**Onde a integração real entraria:** o `webhook.py` já ocupa o lugar do
+adaptador de verdade sem tocar no motor — falta só a última milha:
+enviar as respostas (e o lembrete, via cron) pela API oficial com token
+de acesso, respeitando janela de 24h e modelos de mensagem aprovados.
+Isso exige conta/número comerciais verificados e não faz parte desta
+demonstração.
 
 ## Adaptando para um negócio real
 
@@ -200,8 +270,9 @@ print(motor.processar("cliente-1", "oi"))
   mas não "entende" linguagem livre.
 - **Agenda única e simples**: um agendamento por horário, grade fixa de
   horários, sem profissionais diferentes, sem duração ocupando vários
-  horários, sem lembretes nem cancelamento pelo cliente depois de
-  confirmado.
+  horários e sem cancelamento pelo cliente depois de confirmado. O
+  lembrete da véspera é só montado (`gerar_lembretes`); não há agendador
+  nem envio real.
 - **Dados fictícios** de exemplo; sem pagamentos, sem cadastro de cliente,
   sem autenticação.
 - O código de confirmação é um resumo curto dos dados do agendamento,
@@ -210,16 +281,19 @@ print(motor.processar("cliente-1", "oi"))
 ## Testes
 
 ```bash
-python -m unittest discover -v
+pytest -q
 ```
 
-22 testes cobrindo: detecção de intenções (incluindo acentos/caixa),
+30 testes cobrindo: detecção de intenções (incluindo acentos/caixa),
 menu e catálogo com preços, preço de item específico, agendamento válido
 com código, conflito de horário entre clientes, data inválida/passada/
 domingo, horário e serviço inválidos, cancelamento no meio do fluxo,
 fallback explícito e após mensagens não entendidas, isolamento de estado
 entre clientes, persistência em SQLite, fluxo completo simulado pelo
-adaptador e o `--demo` da CLI.
+adaptador, o `--demo` da CLI e, no webhook, extração de payload Cloud API
+(texto, interativo, status ignorado), confirmação + lembrete + handoff
+via payload, lembrete padrão da véspera, demo de agendamento,
+verificação `GET`, JSON inválido e assinatura `X-Hub-Signature-256`.
 
 ## Licença
 

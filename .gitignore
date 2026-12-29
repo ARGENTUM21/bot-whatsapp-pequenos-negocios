@@ -5,3 +5,5 @@ dist/
 build/
 .venv/
 *.db
+.env*
+!.env.example
